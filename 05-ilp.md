@@ -2,6 +2,11 @@
 
 **Parallel Processing Architectures** · KFUPM · Dr. Abdulaziz Tabbakh · slides: `05-ILP.pdf`
 
+> **How to read these notes**
+> - Sections follow the slides in order. Each one opens with **The idea**. For a 5-minute refresh, read only those.
+> - 💡 = analogy or extra help (not on the slides). ⚠️ = exam trap, or a spot where the slide is wrong or confusing.
+> - Cycle charts: `ID*` / `IF*` = a stall cycle; `✗` = a wrongly fetched instruction thrown away.
+
 ---
 
 ## The whole lecture in 30 seconds
@@ -49,8 +54,6 @@ One rule sits behind almost everything in this lecture:
 
 16. [VLIW processors](#16-vliw-processors)
 17. [Vector processors](#17-vector-processors)
-18. [Summary sheet](#18-summary-sheet)
-19. [Self-test](#19-self-test)
 
 ---
 
@@ -125,7 +128,7 @@ What the slide's bullets mean:
 - **Forwarding** into EX and FP1. FP results are also forwarded across to the integer lane, because a store like `S.S F2,0(R1)` saves an FP value but travels down the integer lane.
 - **Instructions wait in ID** until they're safe to go, and block everything behind them.
 - **Static scheduling:** the compiler decides the order.
-- **In-order execution, out-of-order completion:**
+- **In-order execution, out-of-order completion:** instructions *start* in program order (✅ still guaranteed) but *finish* whenever their lane allows (❌ no longer guaranteed):
 
 ```
 I1:  MUL.D  F0, F2, F4     ← FP, long lane
@@ -139,11 +142,6 @@ I2:  ADD    R1, R2, R3     ← integer, short lane
 
 I2 started second but finished three cycles earlier. Nothing was reordered: both passed through ID in order. They just took lanes of different lengths.
 
-| Term | Meaning | Still guaranteed? |
-|---|---|---|
-| **In-order execution** | instructions *start* in program order | ✅ yes |
-| **Out-of-order completion** | they *finish* whenever their lane allows | ❌ no |
-
 > 💡 One door leading to a short corridor and a long corridor. People walk in one at a time, in order, but whoever takes the short corridor comes out first.
 
 ---
@@ -151,11 +149,6 @@ I2 started second but finished three cycles earlier. Nothing was reordered: both
 ## 3. Latency and initiation interval
 
 **The idea:** two different timing numbers. **Latency** = how long a *dependent* instruction must wait for a result. **Initiation interval** = how often a unit can *start* a new operation, dependent or not.
-
-| | Question it answers |
-|---|---|
-| **Latency** | How many cycles must a dependent instruction stall? |
-| **Initiation interval** | How often can this unit start a new operation? |
 
 > 💡 A car wash with 5 stations, 1 minute each. A car takes 5 minutes to get through, but a new car can enter every minute (interval 1). A one-bay car wash that takes 5 minutes per car only takes a new car every 5 minutes (interval 5).
 
@@ -852,11 +845,9 @@ Rearrange the order of instructions to reduce stalls while keeping the data flow
 
 ### Slide 22 in plain words
 
-- A static pipeline can only use the parallelism the **compiler exposed**. A stuck instruction sits in ID and blocks everything.
-- There is lots of parallelism available **across hundreds of instructions**, but finding it means looking **past branches** (tens of them).
-- **Data-flow order, not program ("thread") order:** an instruction runs when its inputs are ready.
-- **Decoding is separated from scheduling:** decode just puts the instruction in a queue and moves on. It only stops if the queue is **full** (structural), never for data.
-- **Execute past branches by guessing → speculative execution** (§14).
+- A static pipeline only uses the parallelism the **compiler exposed**; a stuck instruction sits in ID and blocks everything.
+- Lots of parallelism exists **across hundreds of instructions**, but finding it means looking **past branches** (tens of them) → guess and run ahead: **speculative execution** (§14).
+- **Decoding is separated from scheduling:** decode just drops the instruction in a queue and moves on. It stops only if the queue is **full** (structural), never for data.
 
 ### ⚠️ WAR and WAW are back
 
@@ -1070,33 +1061,19 @@ All of it inside one clock cycle → **issue logic is the bottleneck**.
 
 ### VLIW code (slide 33)
 
-`x[i] = x[i] + s` (s is in F2), unrolled 7 times. **Each row = one long instruction = one clock.**
+`x[i] = x[i] + s` (s is in F2), unrolled 7 times. **Each row = one long instruction = one clock.** (#n = which of the 7 numbers.)
 
 | Clock | MemOp1 | MemOp2 | FPOp1 | FPOp2 | Int/BROp |
 |---|---|---|---|---|---|
-| 1 | L.D F0,0(R1) | L.D F6,-8(R1) | | | |
-| 2 | L.D F10,-16(R1) | L.D F14,-24(R1) | | | |
-| 3 | L.D F18,-32(R1) | L.D F22,-40(R1) | ADD.D F4,F0,F2 | ADD.D F8,F6,F2 | |
-| 4 | L.D F26,-48(R1) | | ADD.D F12,F10,F2 | ADD.D F16,F14,F2 | |
-| 5 | | | ADD.D F20,F18,F2 | ADD.D F24,F22,F2 | |
-| 6 | S.D 0(R1),F4 | S.D -8(R1),F8 | ADD.D F28,F26,F2 | | SUBI R1,R1,#56 |
-| 7 | S.D 40(R1),F12 | S.D 32(R1),F16 | | | |
-| 8 | S.D 24(R1),F20 | S.D 16(R1),F24 | | | |
-| 9 | S.D 8(R1),F28 | | | | BNE R1,R2,Clock1 |
-
-The same table, simplified:
-
-| Clock | Mem 1 | Mem 2 | FP 1 | FP 2 | Int/branch |
-|---|---|---|---|---|---|
-| 1 | load #1 | load #2 | | | |
-| 2 | load #3 | load #4 | | | |
-| 3 | load #5 | load #6 | add #1 | add #2 | |
-| 4 | load #7 | | add #3 | add #4 | |
-| 5 | | | add #5 | add #6 | |
-| 6 | store #1 | store #2 | add #7 | | move pointer |
-| 7 | store #3 | store #4 | | | |
-| 8 | store #5 | store #6 | | | |
-| 9 | store #7 | | | | branch |
+| 1 | L.D F0,0(R1) · load #1 | L.D F6,-8(R1) · load #2 | | | |
+| 2 | L.D F10,-16(R1) · load #3 | L.D F14,-24(R1) · load #4 | | | |
+| 3 | L.D F18,-32(R1) · load #5 | L.D F22,-40(R1) · load #6 | ADD.D F4,F0,F2 · add #1 | ADD.D F8,F6,F2 · add #2 | |
+| 4 | L.D F26,-48(R1) · load #7 | | ADD.D F12,F10,F2 · add #3 | ADD.D F16,F14,F2 · add #4 | |
+| 5 | | | ADD.D F20,F18,F2 · add #5 | ADD.D F24,F22,F2 · add #6 | |
+| 6 | S.D 0(R1),F4 · store #1 | S.D -8(R1),F8 · store #2 | ADD.D F28,F26,F2 · add #7 | | SUBI R1,R1,#56 |
+| 7 | S.D 40(R1),F12 · store #3 | S.D 32(R1),F16 · store #4 | | | |
+| 8 | S.D 24(R1),F20 · store #5 | S.D 16(R1),F24 · store #6 | | | |
+| 9 | S.D 8(R1),F28 · store #7 | | | | BNE R1,R2,Clock1 |
 
 **Follow number #1:** load at clock 1 → add at clock 3 → store at clock 6. The gaps are this example's latencies (load → add 2 clocks apart, add → store 3 clocks apart, shorter than the FP latency of 4 used earlier). Nothing checks them; the compiler simply leaves enough space.
 
@@ -1106,7 +1083,7 @@ The same table, simplified:
 
 ### Problems: code size · empty slots · register pressure · lockstep · cost of branches
 
-- **Empty slots:** 45 slots, 23 used (7 loads + 7 adds + 7 stores + SUBI + BNE) → **22 empty, about half**. ⚠️ (Older versions of these notes said ~40%; the count is ~49%.)
+- **Empty slots:** 45 slots, 23 used (7 loads + 7 adds + 7 stores + SUBI + BNE) → **22 empty, about half**. 
 - **Code size:** empty slots still take up bits, on top of the 7× unrolling.
 - **Register pressure:** F0–F28 → 15 FP registers live at once.
 - **Lockstep:** one cache miss stalls the whole instruction and everything after it.
@@ -1246,253 +1223,18 @@ Example (startups: load 10, mul 7, add 6, store 10; N = 64): 43 + 320 = **363** 
 
 ---
 
-## 18. Summary sheet
+## ⚠️ Corrections
 
-### The four approaches
-
-| Approach | Who finds the parallelism | Key mechanism | Main weakness |
-|---|---|---|---|
-| **Static (in-order)** | compiler | code scheduling, loop unrolling, software pipelining | no run-time info: can't see cache misses or memory addresses |
-| **Dynamic (OoO)** | hardware | reservation stations, CDB, reorder buffer | lots of hardware; issue logic grows with n² |
-| **VLIW** | compiler, aggressively | wide instruction, **no hazard detection** | empty slots, code size, lockstep, register pressure |
-| **Vector** | nobody: the data is uniform | one instruction per whole vector | needs regular, uniform data |
-
-### Formulas
-
-$$\text{latency} = \text{execution time} - 1$$
-
-$$\text{stalls} = \text{latency} - \text{independent instructions in between} \quad (\ge 0)$$
-
-$$\text{time} = \text{instructions} \times \text{CPI} \times \text{cycle time}, \qquad \text{IPC} = 1 / \text{CPI}$$
-
-$$\text{pairs to check when issuing } n = n(n-1)/2$$
-
-$$T_{vector} = \text{vector length} + \text{startup} \quad (\text{startup} = \text{time to first result} - 1)$$
-
-Chaining: startups + N, instead of startups + 5N.
-
-### Latencies
-
-| | Basic | Super-pipelined |
+| Where | Slide / old notes said | Correct |
 |---|---|---|
-| Integer ALU | 0 | 1 |
-| Load | 1 | 3 |
-| FP OP | 4 | 4 |
-| Taken branch (clocks, including itself) | 3 | 4 |
-| Initiation interval | 1 for all pipelined units (FP: 5 if not pipelined) | same |
-
-### Hazards
-
-| | Simple 5-stage | With FP lane | With dynamic scheduling |
-|---|---|---|---|
-| **RAW** | yes | yes, worse | yes, on registers **and memory** |
-| **WAR** | impossible | **impossible** (reads in ID) | ⚠️ **possible again** |
-| **WAW** | impossible | ⚠️ **possible** | ⚠️ possible |
-| **Structural** | memory | + **FP register write port** | CDB, functional units, free RSs |
-
-### Running example — all the speedups
-
-| Version | Clocks per number | Speedup |
-|---|---|---|
-| Unoptimised | 15 (CPI 1.88) | 1.00 |
-| Local scheduling | 12 | 1.25 |
-| Software pipelining | 10 | 1.50 |
-| Loop unrolling ×2 + rename + schedule | 7 | 2.14 |
-
-### Things worth memorising
-
-- **In-order execution ≠ in-order completion.** The FP lane breaks them apart.
-- **Latency** = how long a *dependent* instruction waits. **Initiation interval** = how often you can *start* a new operation.
-- **Fill the wait with independent work**: that's what every static technique does.
-- **WAR is impossible in the static FP pipeline** (reads happen in ID) but **comes back** with dynamic scheduling.
-- **Anti-dependence = WAR, output dependence = WAW.** Both are removed by renaming; **RAW never is.**
-- **Loop unrolling** cuts bookkeeping but grows code and registers; **software pipelining** removes waits for free. Use both.
-- **Tomasulo:** wait on tags, not register names → automatic renaming.
-- **Complete ≠ commit.** Speculation lives in the gap; the ROB commits in order.
-- **Issue logic is the bottleneck** of wide out-of-order cores (n² checks).
-- **VLIW** = static scheduling with no safety net. **Vector** = one instruction, many data. **Chaining** turns 5N into N.
-
-### ⚠️ Corrections to remember
-
-| Topic | What to remember |
-|---|---|
-| RAW example, slide 7 | I3 loses 5 cycles = 1 in IF + 4 in ID |
-| Running example | `A` and `a` are the same array (Pascal ignores case) |
-| Recurrence distance 5 | 5 copies are independent; the 6th collides. "Unroll 4 times" = 4 extra copies |
-| VLIW instruction size | 5 slots × 16–24 bits = 80–120 bits (112–168 would be 7 slots) |
-| VLIW empty slots | 22 of 45 ≈ 49%, not 40% |
-| Vector startup | startup = time to first result − 1 |
-| Memory banks | need banks **≥** cycle time (not strictly greater); watch out for stride conflicts |
+| RAW example, slide 7 | — | I3 loses 5 cycles = 1 in IF + 4 in ID |
+| Running example | `A` and `a` look different | same array (Pascal ignores case) |
+| Recurrence distance 5, slide 15 | "unroll up to 4 times" | 5 copies are independent, the 6th collides; "4 times" = 4 extra copies |
+| VLIW instruction size (slide) | 112–168 bits | 5 slots × 16–24 bits = **80–120 bits** (112–168 would be 7 slots) |
+| VLIW empty slots (old notes) | ~40% | 22 of 45 ≈ **49%** |
+| Vector startup, slide 35 | — | startup = time to first result − 1 |
+| Memory banks, slide 38 | banks **>** cycle time | banks **≥** cycle time; watch out for stride conflicts |
 
 ---
 
-## 19. Self-test
-
-<details>
-<summary><b>1.</b> Why does the pipeline need a separate floating-point lane, and what does it break?</summary>
-
-FP arithmetic is much slower than integer. Forcing it into one EX stage would stretch the clock period for **every** instruction. The separate 5-stage FP lane keeps the clock short.
-
-What it breaks: instructions can now **finish out of order** (a later, short instruction overtakes an earlier, long one). That makes **WAW possible** and creates a **structural hazard on the FP register write port**.
-</details>
-
-<details>
-<summary><b>2.</b> Distinguish latency from initiation interval. Give the values for the baseline machine.</summary>
-
-**Latency** = cycles a dependent instruction must wait for a result (= execution time − 1).
-**Initiation interval** = cycles between starting two operations on the same unit.
-
-| Unit | Latency | Initiation interval |
-|---|---|---|
-| Integer ALU | 0 | 1 |
-| Load | 1 | 1 |
-| FP OP | 4 | 1 (5 if not pipelined) |
-</details>
-
-<details>
-<summary><b>3.</b> An unpipelined unit takes 3 cycles. What are its latency and initiation interval?</summary>
-
-Latency = 3 − 1 = **2**. Initiation interval = **3**: the unit is busy for all 3 cycles, so the next operation must wait until it's empty.
-</details>
-
-<details>
-<summary><b>4.</b> <code>ADD.D F2,F4,F6</code> is followed by <code>L.D F2,0(R2)</code>. What goes wrong without protection, and what does the pipeline do?</summary>
-
-**WAW.** The load takes the short lane and writes F2 in cycle 6; the add takes the long lane and writes F2 in cycle 9, so the add's stale value would win. The pipeline **stalls the L.D in ID** until its write will land after the add's.
-</details>
-
-<details>
-<summary><b>5.</b> Why is WAR impossible in the static FP pipeline but possible with dynamic scheduling?</summary>
-
-In the static pipeline, registers are **read in ID**, very early, and written in WB, at the end. A later instruction can never write before an earlier one has read.
-
-With dynamic scheduling, instructions **sit in queues and may read late**, while later instructions run early. So a later write can overtake an earlier read.
-</details>
-
-<details>
-<summary><b>6.</b> Super-pipelined machine: a load is followed immediately by an instruction that uses its value. How many stalls? What if 2 independent instructions are placed in between?</summary>
-
-Load latency is 3, so **3 stalls** immediately after. With 2 independent instructions in between: 3 − 2 = **1 stall**.
-</details>
-
-<details>
-<summary><b>7.</b> On the 2-way (int + FP) machine, how many cycles to issue <code>DADD</code>, <code>DSUB</code>, <code>ADD.D</code>, <code>MUL.D</code> (all independent, in that order)?</summary>
-
-**3 cycles.** DADD and DSUB are both integer, so DADD goes alone. Then DSUB (int) pairs with ADD.D (FP). Then MUL.D goes alone. IPC = 4/3 ≈ 1.33.
-</details>
-
-<details>
-<summary><b>8.</b> In local scheduling, why did the store change from <code>#4(R1)</code> to <code>#-4(R1)</code>?</summary>
-
-The store was moved **after** `ADDI R1,R1,#8`, so R1 has already moved forward by 8. To hit the same address: 4 − 8 = −4. Check with R1 = 1000: the original address is 1004; after the ADDI, R1 = 1008, and 1008 − 4 = 1004.
-
-The slide calls this a "WAR hazard on R1": the store reads R1, the ADDI writes it, and moving the store flips that order.
-</details>
-
-<details>
-<summary><b>9.</b> Name the three steps of loop unrolling and what each one does.</summary>
-
-1. **Unroll:** copy the body, keep one copy of the bookkeeping, adjust displacements. *Halves the bookkeeping cost.*
-2. **Rename:** give the second copy its own registers. *Removes the WAR/WAW (name) dependences that would stop the copies being mixed.*
-3. **Schedule:** loads up, stores down, fix displacements. *Fills the stalls with work from the other copy.*
-
-Result: 14 clocks per 2 numbers = 7 per number, speedup 15/7 = 2.14.
-</details>
-
-<details>
-<summary><b>10.</b> <code>for (i=5;i<100;i++) A[i] := a[i-5] + b[i];</code> How far can it be unrolled, and why?</summary>
-
-Iteration i depends on iteration i−5 (**distance 5**). So any 5 consecutive iterations (i … i+4) are independent; a 6th copy (i+5) would need the 1st copy's result. In the slide's wording, **"unroll up to 4 times"** (4 extra copies + the original = 5).
-</details>
-
-<details>
-<summary><b>11.</b> In the software-pipelined loop, which number does the store save in each trip, and why doesn't it stall?</summary>
-
-It saves the **previous** number's sum. That add was started a whole trip earlier, and the two ADDIs, the branch and the branch's 2 wasted cycles all pass before the store needs the value, which covers the FP latency.
-</details>
-
-<details>
-<summary><b>12.</b> Compare loop unrolling with software pipelining.</summary>
-
-| | Loop unrolling | Software pipelining |
-|---|---|---|
-| Fixes | bookkeeping cost | waiting |
-| Code size | grows | same (+ prologue/epilogue) |
-| Extra registers | yes | no |
-| Running example | 7 clocks/number | 10 clocks/number |
-
-Use both: unroll first, then software-pipeline.
-</details>
-
-<details>
-<summary><b>13.</b> Why does "lack of dynamic information — memory addresses" limit static scheduling?</summary>
-
-The compiler usually **can't prove** that two memory accesses use different addresses (e.g. `0(R1)` vs `0(R5)`), so it must keep their order just in case. The hardware knows the actual addresses at run time and can reorder safely.
-</details>
-
-<details>
-<summary><b>14.</b> What is the CDB in Tomasulo's algorithm, and why does it matter?</summary>
-
-The **common data bus**. Each result is **broadcast once with a tag**, and every reservation station and register waiting for that tag grabs it at the same time. Because instructions wait on **tags**, not register names, it acts as **automatic register renaming**.
-</details>
-
-<details>
-<summary><b>15.</b> In the Tomasulo walkthrough, why does register F2 ignore (Add1, 15)?</summary>
-
-The register status for F2 points to **Add2**, the newest instruction that writes F2 in program order. F2 only accepts a value with that tag. That's how WAW is solved: the older write can't overwrite the newer one.
-</details>
-
-<details>
-<summary><b>16.</b> Speculation: which three ideas are combined, and what three things are added to Tomasulo?</summary>
-
-**Ideas:** dynamic out-of-order scheduling (Tomasulo) · dynamic branch prediction · speculative execution.
-
-**Added:** branch prediction · temporary storage for speculative results (the ROB) · a way to roll back after a wrong guess.
-
-Key principle: separate **completion** from **commit**; commit in program order.
-</details>
-
-<details>
-<summary><b>17.</b> The branch was mispredicted. What happens to the instructions that ran after it?</summary>
-
-They completed, but their results are only in the ROB. Everything behind the branch is **flushed**, and fetching restarts on the correct path. The official registers and memory were never touched, so the program sees no wrong values.
-</details>
-
-<details>
-<summary><b>18.</b> What is the bottleneck in dynamically scheduled superscalars, and why does it scale badly?</summary>
-
-**Issue logic.** Issuing n instructions in one cycle means checking every pair among them for dependences: n(n−1)/2 checks (1, 6, 28 for n = 2, 4, 8), all within one clock period.
-</details>
-
-<details>
-<summary><b>19.</b> List the five VLIW problems from slide 33.</summary>
-
-**Code size · empty slots · register pressure · lockstep · cost of branches.**
-
-In the example, 22 of 45 slots are empty; 15 FP registers are live at once; one cache miss stalls the whole instruction.
-</details>
-
-<details>
-<summary><b>20.</b> A vector ADD unit has 8 stages and vectors are 64 elements. Execution time?</summary>
-
-First result after 8 cycles, then one per cycle: 8 + 63 = **71 cycles**. In the formula form: 64 + startup, where startup = 8 − 1 = 7 → 71.
-</details>
-
-<details>
-<summary><b>21.</b> 4 banks, each taking 4 cycles. Why is a stride of 4 elements a problem?</summary>
-
-Element xᵢ is in bank (i mod 4), so x0, x4, x8, … are **all in bank 0**. Each access must wait for the previous one to finish: one element every 4 cycles instead of one per cycle (a bank conflict).
-</details>
-
-<details>
-<summary><b>22.</b> What is chaining, and what does it save?</summary>
-
-Passing each element's result from one vector unit **straight into the next** as soon as it comes out, instead of waiting for the whole vector. It's forwarding at vector scale.
-
-For Y = a·X + Y: without it, all startups + 5N. With chaining and the two loads in parallel: startup(load) + startup(mul) + startup(add) + startup(store) + N.
-</details>
-
-
----
-
-*Previous: [Lecture 4 — Parallel Programming Models](./04-parallel-programming-models.md)*
+*Previous: [Lecture 4 — Parallel Programming Models](./04-parallel-programming-models.md)* · *Next: [Lecture 6 — Multiprocessor Systems (TLP)](./06-thread-level-parallelism.md)*
